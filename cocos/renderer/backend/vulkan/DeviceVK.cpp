@@ -669,7 +669,7 @@ void DeviceVK::executeNow(const std::function<void(VkCommandBuffer)>& record)
     }
     VK_CHECK(vkWaitForFences(_device, 1, &fence, VK_TRUE, UINT64_MAX));
     vkDestroyFence(_device, fence, nullptr);
-    // The command buffer goes back to the pool when this frame slot is reset.
+    vkFreeCommandBuffers(_device, frame.commandPool, 1, &cb);
 }
 
 void DeviceVK::deferDestroy(std::function<void()> fn)
