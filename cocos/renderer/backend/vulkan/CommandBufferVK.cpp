@@ -43,7 +43,9 @@ namespace
 
     bool switchingRenderTargets(const RenderPassDescriptor& oldD, const RenderPassDescriptor& newD)
     {
-        return newD.colorAttachmentsTexture[0] != oldD.colorAttachmentsTexture[0];
+        return newD.colorAttachmentsTexture[0] != oldD.colorAttachmentsTexture[0] ||
+               newD.depthAttachmentTexture != oldD.depthAttachmentTexture ||
+               newD.stencilAttachmentTexture != oldD.stencilAttachmentTexture;
     }
 
     bool needNewPass(const RenderPassDescriptor& oldD, const RenderPassDescriptor& newD)
