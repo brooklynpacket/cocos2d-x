@@ -722,8 +722,12 @@ bool CommandBufferVK::prepareDraw(PrimitiveType primitiveType)
                             _defaultAttributeBuffer->getVkBuffer() };
     VkDeviceSize offsets[2] = { 0, 0 };
     if (buffers[0])
+    {
         vkCmdBindVertexBuffers(cb, 0, 1, &buffers[0], &offsets[0]);
+        _vertexBuffer->markUsed(_device->getFrameSerial());
+    }
     vkCmdBindVertexBuffers(cb, 1, 1, &buffers[1], &offsets[1]);
+    _defaultAttributeBuffer->markUsed(_device->getFrameSerial());
     return true;
 }
 
@@ -741,6 +745,7 @@ void CommandBufferVK::drawElements(PrimitiveType primitiveType, IndexFormat inde
         VkCommandBuffer cb = _device->getFrameCommandBuffer();
         bool u16 = indexType == IndexFormat::U_SHORT;
         vkCmdBindIndexBuffer(cb, _indexBuffer->getVkBuffer(), 0, u16 ? VK_INDEX_TYPE_UINT16 : VK_INDEX_TYPE_UINT32);
+        _indexBuffer->markUsed(_device->getFrameSerial());
         uint32_t firstIndex = (uint32_t)(offset / (u16 ? 2 : 4));
         vkCmdDrawIndexed(cb, (uint32_t)count, 1, firstIndex, 0, 0);
     }
