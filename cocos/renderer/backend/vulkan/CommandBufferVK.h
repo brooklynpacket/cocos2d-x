@@ -52,6 +52,14 @@ public:
     void captureScreen(std::function<void(const unsigned char*, int, int)> callback) override;
     const RenderPassDescriptor& getRenderPassDescriptor() const override { return _passDescriptor; }
 
+    /**
+     * Ends the open render pass so commands that can't run inside one (e.g.
+     * a texture readback) can be recorded mid-frame. The pass is reopened,
+     * keeping its contents, by the next draw or by a beginRenderPass that
+     * would have continued it.
+     */
+    void suspendPass();
+
 private:
     void openPass(const RenderPassDescriptor& descriptor);
     void closePass();
@@ -65,6 +73,9 @@ private:
     // Render pass in use.
     RenderPassDescriptor _passDescriptor;
     bool _passOpen = false;
+    // Set by suspendPass: the pass to reopen (with its clears dropped).
+    bool _passSuspended = false;
+    RenderPassDescriptor _resumeDescriptor;
     VkRenderPass _renderPass = VK_NULL_HANDLE;
     VkFormat _passColorFormat = VK_FORMAT_UNDEFINED;
     VkFormat _passDepthFormat = VK_FORMAT_UNDEFINED;

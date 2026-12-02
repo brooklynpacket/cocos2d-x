@@ -36,6 +36,7 @@
 CC_BACKEND_BEGIN
 
 class ProgramVK;
+class CommandBufferVK;
 
 struct RenderPassKeyVK
 {
@@ -101,6 +102,18 @@ public:
     void endFrame(std::function<void(const unsigned char*, int, int)> captureScreen);
     /** Records commands into a one-off command buffer and waits for them to finish. */
     void executeNow(const std::function<void(VkCommandBuffer)>& record);
+    /**
+     * Records commands into the current frame's command buffer at this point
+     * (ending any open render pass), so they are ordered after every draw
+     * recorded so far. onComplete runs on this thread at the end of the frame
+     * once the GPU has finished it: with true, or with false if the device
+     * was lost. Per-frame transient memory used by the commands is still
+     * valid then.
+     */
+    void recordInFrame(const std::function<void(VkCommandBuffer)>& record, std::function<void(bool)> onComplete);
+    /** The engine's command buffer, whose render pass recordInFrame ends. */
+    void setActiveCommandBuffer(CommandBufferVK* commandBuffer) { _activeCommandBuffer = commandBuffer; }
+    CommandBufferVK* getActiveCommandBuffer() const { return _activeCommandBuffer; }
     /** Runs fn once all work submitted so far and the current frame have finished on the GPU. */
     void deferDestroy(std::function<void()> fn);
 
@@ -199,6 +212,8 @@ private:
         Ring uniforms;
         Ring staging;
         std::vector<std::function<void()>> deferred;
+        // recordInFrame completions, run once this frame finishes.
+        std::vector<std::function<void(bool)>> inFrameCompletions;
     };
 
     struct ImageVK
@@ -227,6 +242,7 @@ private:
     VkFormat _depthOnlyFormat = VK_FORMAT_UNDEFINED;
 
     Frame _frames[kFramesInFlight];
+    CommandBufferVK* _activeCommandBuffer = nullptr;
     uint32_t _frameIndex = 0;
     uint64_t _frameSerial = 1;
     std::atomic<uint64_t> _presentCount{ 0 };

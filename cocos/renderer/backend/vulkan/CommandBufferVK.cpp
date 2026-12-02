@@ -84,10 +84,13 @@ CommandBufferVK::CommandBufferVK(DeviceVK* device)
     _defaultAttributeBuffer = new BufferVK(device, 16, BufferType::VERTEX, BufferUsage::STATIC);
     float defaults[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
     _defaultAttributeBuffer->updateData(defaults, sizeof(defaults));
+    device->setActiveCommandBuffer(this);
 }
 
 CommandBufferVK::~CommandBufferVK()
 {
+    if (_device->getActiveCommandBuffer() == this)
+        _device->setActiveCommandBuffer(nullptr);
     releaseDrawResources();
     CC_SAFE_RELEASE_NULL(_renderPipeline);
     CC_SAFE_RELEASE_NULL(_defaultAttributeBuffer);
@@ -105,6 +108,15 @@ void CommandBufferVK::beginFrame()
 
 void CommandBufferVK::beginRenderPass(const RenderPassDescriptor& descriptor)
 {
+    if (_passSuspended)
+    {
+        _passSuspended = false;
+        if (!needNewPass(_resumeDescriptor, descriptor))
+        {
+            openPass(mergePassDescriptor(_resumeDescriptor, descriptor));
+            return;
+        }
+    }
     if (_passOpen)
     {
         if (!needNewPass(_passDescriptor, descriptor))
@@ -241,6 +253,16 @@ void CommandBufferVK::openPass(const RenderPassDescriptor& descriptor)
     _boundPipeline = VK_NULL_HANDLE;
 }
 
+void CommandBufferVK::suspendPass()
+{
+    if (!_passOpen)
+        return;
+    // Merging with itself drops the clears: they already happened.
+    _resumeDescriptor = mergePassDescriptor(_passDescriptor, _passDescriptor);
+    closePass();
+    _passSuspended = true;
+}
+
 void CommandBufferVK::closePass()
 {
     if (!_passOpen)
@@ -252,6 +274,7 @@ void CommandBufferVK::closePass()
 
 void CommandBufferVK::endFrame()
 {
+    _passSuspended = false;
     closePass();
     releaseDrawResources();
     auto capture = std::move(_captureCallback);
@@ -552,6 +575,12 @@ VkPipeline CommandBufferVK::getPipeline(ProgramVK* program, PrimitiveType primit
 
 bool CommandBufferVK::prepareDraw(PrimitiveType primitiveType)
 {
+    if (!_passOpen && _passSuspended)
+    {
+        // Viewport, scissor and pipeline are set again below for every draw.
+        _passSuspended = false;
+        openPass(_resumeDescriptor);
+    }
     if (!_passOpen || !_programState)
         return false;
     auto program = static_cast<ProgramVK*>(_programState->getProgram());

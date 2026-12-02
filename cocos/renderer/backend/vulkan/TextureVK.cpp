@@ -398,7 +398,9 @@ void TextureImageVK::readPixels(uint32_t x, uint32_t y, uint32_t width, uint32_t
     }
     VkImage image = _image;
     VkImageAspectFlags asp = aspect();
-    _device->executeNow([&](VkCommandBuffer cb) {
+    // Recorded into the frame, after the draws recorded so far (e.g. into a
+    // RenderTexture being saved), rather than submitted ahead of them.
+    _device->recordInFrame([&](VkCommandBuffer cb) {
         imageBarrier(cb, image, asp, 0, 1, 0, 1,
                      VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                      kAnyUseStages, kAnyWriteAccess, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT);
@@ -415,8 +417,9 @@ void TextureImageVK::readPixels(uint32_t x, uint32_t y, uint32_t width, uint32_t
         host.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
         host.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
         vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &host, 0, nullptr, 0, nullptr);
+    }, [staging, rowBytes, callback](bool ok) {
+        callback(ok ? (const uint8_t*)staging.mapped : nullptr, rowBytes);
     });
-    callback((const uint8_t*)staging.mapped, rowBytes);
 }
 
 VkImageView TextureImageVK::getSampledView()
@@ -537,8 +540,9 @@ void Texture2DVK::generateMipmaps()
 void Texture2DVK::getBytes(std::size_t x, std::size_t y, std::size_t width, std::size_t height, bool flipImage,
                            std::function<void(const unsigned char*, std::size_t, std::size_t)> callback)
 {
+    // The callback runs at the end of the frame, so nothing is captured by reference.
     _image->readPixels((uint32_t)x, (uint32_t)y, (uint32_t)width, (uint32_t)height,
-                       [&](const uint8_t* pixels, std::size_t rowBytes) {
+                       [width, height, flipImage, callback](const uint8_t* pixels, std::size_t rowBytes) {
         if (!pixels)
         {
             callback(nullptr, 0, 0);
@@ -605,7 +609,7 @@ void TextureCubeVK::getBytes(std::size_t x, std::size_t y, std::size_t width, st
                              std::function<void(const unsigned char*, std::size_t, std::size_t)> callback)
 {
     _image->readPixels((uint32_t)x, (uint32_t)y, (uint32_t)width, (uint32_t)height,
-                       [&](const uint8_t* pixels, std::size_t) { callback(pixels, pixels ? width : 0, pixels ? height : 0); });
+                       [width, height, callback](const uint8_t* pixels, std::size_t) { callback(pixels, pixels ? width : 0, pixels ? height : 0); });
 }
 
 // ---------------------------------------------------------------------------

@@ -32,7 +32,11 @@ public:
     void upload(uint32_t level, uint32_t layer, uint32_t x, uint32_t y, uint32_t width, uint32_t height,
                 const uint8_t* data, std::size_t dataLen);
     void generateMipmaps();
-    /** Synchronously reads back a region of level 0 / layer 0. */
+    /**
+     * Reads back a region of level 0 / layer 0 as it is after the draws
+     * recorded so far this frame. The callback runs at the end of the frame
+     * (immediately, with nullptr, if the readback can't be started).
+     */
     void readPixels(uint32_t x, uint32_t y, uint32_t width, uint32_t height,
                     const std::function<void(const uint8_t*, std::size_t bytesPerRow)>& callback);
 

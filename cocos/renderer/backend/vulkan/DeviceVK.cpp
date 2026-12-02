@@ -674,6 +674,20 @@ void DeviceVK::executeNow(const std::function<void(VkCommandBuffer)>& record)
     vkFreeCommandBuffers(_device, frame.commandPool, 1, &cb);
 }
 
+void DeviceVK::recordInFrame(const std::function<void(VkCommandBuffer)>& record, std::function<void(bool)> onComplete)
+{
+    if (_deviceLost)
+    {
+        onComplete(false);
+        return;
+    }
+    if (_activeCommandBuffer)
+        _activeCommandBuffer->suspendPass();
+    Frame& frame = _frames[_frameIndex];
+    record(frame.mainCommandBuffer);
+    frame.inFrameCompletions.push_back(std::move(onComplete));
+}
+
 void DeviceVK::deferDestroy(std::function<void()> fn)
 {
     _frames[_frameIndex].deferred.push_back(std::move(fn));
@@ -690,6 +704,17 @@ void DeviceVK::onDeviceLost()
 
 void DeviceVK::endFrame(std::function<void(const unsigned char*, int, int)> captureScreen)
 {
+    // recordInFrame completions run after the next frame has begun, so a
+    // completion that reads back again records into that frame. The staging
+    // memory they read belongs to this frame's slot, which is not reused
+    // until kFramesInFlight frames later.
+    std::vector<std::function<void(bool)>> completions = std::move(_frames[_frameIndex].inFrameCompletions);
+    _frames[_frameIndex].inFrameCompletions.clear();
+    auto runCompletions = [&completions](bool ok) {
+        for (auto& fn : completions)
+            fn(ok);
+    };
+
     if (_deviceLost)
     {
         // Nothing submitted can run any more; keep recording into fresh
@@ -698,6 +723,7 @@ void DeviceVK::endFrame(std::function<void(const unsigned char*, int, int)> capt
         ++_frameSerial;
         _frameIndex = (_frameIndex + 1) % kFramesInFlight;
         beginFrameResources();
+        runCompletions(false);
         return;
     }
 
@@ -756,6 +782,7 @@ void DeviceVK::endFrame(std::function<void(const unsigned char*, int, int)> capt
         ++_frameSerial;
         _frameIndex = (_frameIndex + 1) % kFramesInFlight;
         beginFrameResources();
+        runCompletions(false);
         return;
     }
 
@@ -834,11 +861,10 @@ void DeviceVK::endFrame(std::function<void(const unsigned char*, int, int)> capt
         frame.submitted = true;
     }
 
-    if (capturing)
-    {
+    if (capturing || !completions.empty())
         VK_CHECK(vkWaitForFences(_device, 1, &frame.fence, VK_TRUE, UINT64_MAX));
+    if (capturing)
         captureScreen((const unsigned char*)readback.mapped, (int)_backbufferWidth, (int)_backbufferHeight);
-    }
 
     // Save new pipelines once a burst of creation settles (or every 16 during
     // a long one). Android usually kills the app rather than shutting it down,
@@ -854,6 +880,7 @@ void DeviceVK::endFrame(std::function<void(const unsigned char*, int, int)> capt
     ++_frameSerial;
     _frameIndex = (_frameIndex + 1) % kFramesInFlight;
     beginFrameResources();
+    runCompletions(!_deviceLost);
 }
 
 // ---------------------------------------------------------------------------
