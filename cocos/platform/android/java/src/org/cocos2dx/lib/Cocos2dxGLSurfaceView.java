@@ -176,6 +176,9 @@ public class Cocos2dxGLSurfaceView extends GLSurfaceView {
 
     private static boolean sUseVulkan = false;
     private Cocos2dxVulkanRenderThread mVulkanThread;
+    // Set while detached: mVulkanThread has been asked to exit and is
+    // replaced when the view is attached again.
+    private boolean mVulkanThreadDetached;
 
     /** Chooses the backend; must be called before setCocos2dxRenderer. */
     public static void setUseVulkan(boolean useVulkan) {
@@ -194,6 +197,28 @@ public class Cocos2dxGLSurfaceView extends GLSurfaceView {
         } else {
             this.setRenderer(this.mCocos2dxRenderer);
         }
+    }
+
+    // GLSurfaceView stops its GL thread on detach and starts a new one on
+    // reattach; do the same for the Vulkan thread so a discarded view does
+    // not leave a thread behind.
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        if (mVulkanThread != null && mVulkanThreadDetached) {
+            mVulkanThread = new Cocos2dxVulkanRenderThread(mCocos2dxRenderer, mVulkanThread);
+            mVulkanThread.start();
+            mVulkanThreadDetached = false;
+        }
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        if (mVulkanThread != null && !mVulkanThreadDetached) {
+            mVulkanThread.requestExit();
+            mVulkanThreadDetached = true;
+        }
+        super.onDetachedFromWindow();
     }
 
     @Override

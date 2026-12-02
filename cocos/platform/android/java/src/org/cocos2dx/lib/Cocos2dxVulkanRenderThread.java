@@ -24,6 +24,11 @@ import java.util.ArrayList;
  * over an empty surface, which shows as the launch window shrinking into
  * black. The callbacks are released on a timeout or surface loss too, so a
  * slow first frame cannot hold the window forever.
+ *
+ * Like GLSurfaceView's GL thread, this thread exits when its view is detached
+ * (requestExit) and the view starts a new one if it is attached again. The
+ * new thread waits for the old one to finish, so two threads never render at
+ * once, without making the UI thread wait for a long frame.
  */
 class Cocos2dxVulkanRenderThread extends Thread {
     private final Object mLock = new Object();
@@ -34,6 +39,11 @@ class Cocos2dxVulkanRenderThread extends Thread {
     private boolean mResumed = true;
     private boolean mSurfaceNeedsChangedCallback;
     private boolean mInitialized;
+    private boolean mShouldExit;
+
+    // The thread this one replaces; run() waits for it to exit first, then
+    // drops the reference so stopped threads are not kept alive in a chain.
+    private Cocos2dxVulkanRenderThread mPrevious;
 
     // finishDrawing callbacks from surfaceRedrawNeededAsync, each released
     // once the present count passes the value recorded with it.
@@ -43,8 +53,29 @@ class Cocos2dxVulkanRenderThread extends Thread {
     private final ArrayList<Long> mPendingFinishDrawingCounts = new ArrayList<Long>();
 
     Cocos2dxVulkanRenderThread(Cocos2dxRenderer renderer) {
+        this(renderer, null);
+    }
+
+    // Replaces a thread stopped with requestExit(), keeping its paused state.
+    Cocos2dxVulkanRenderThread(Cocos2dxRenderer renderer, Cocos2dxVulkanRenderThread previous) {
         super("VulkanRenderThread");
         mRenderer = renderer;
+        mPrevious = previous;
+        if (previous != null) {
+            synchronized (previous.mLock) {
+                mResumed = previous.mResumed;
+            }
+        }
+    }
+
+    // Called on the UI thread when the view is detached. Returns at once: the
+    // thread runs the events already queued (e.g. the pause event), stops
+    // drawing, and exits.
+    void requestExit() {
+        synchronized (mLock) {
+            mShouldExit = true;
+            mLock.notifyAll();
+        }
     }
 
     void queueEvent(Runnable r) {
@@ -148,14 +179,35 @@ class Cocos2dxVulkanRenderThread extends Thread {
 
     @Override
     public void run() {
+        if (mPrevious != null) {
+            try {
+                mPrevious.join();
+            } catch (InterruptedException e) {
+                return;
+            }
+            // Events queued to the old thread after it stopped running them
+            // (between detach and reattach) run here instead, before ours.
+            synchronized (mPrevious.mLock) {
+                synchronized (mLock) {
+                    mEvents.addAll(0, mPrevious.mEvents);
+                }
+                mPrevious.mEvents.clear();
+            }
+            mPrevious = null;
+        }
         while (true) {
             Runnable event = null;
             boolean init = false;
             boolean changed = false;
+            boolean exit = false;
             synchronized (mLock) {
                 while (true) {
                     if (!mEvents.isEmpty()) {
                         event = mEvents.remove(0);
+                        break;
+                    }
+                    if (mShouldExit) {
+                        exit = true;
                         break;
                     }
                     if (mHasSurface && mResumed) {
@@ -180,6 +232,11 @@ class Cocos2dxVulkanRenderThread extends Thread {
             if (event != null) {
                 event.run();
                 continue;
+            }
+            if (exit) {
+                // Queued events have all run; nothing more is drawn.
+                releaseFinishDrawing(true);
+                return;
             }
             if (init) {
                 mRenderer.onVulkanSurfaceCreated();
