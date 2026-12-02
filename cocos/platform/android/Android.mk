@@ -35,4 +35,9 @@ LOCAL_EXPORT_LDLIBS := -lGLESv2 \
                        -llog \
                        -landroid
 
+# Keep the Vulkan opt-out in step with cocos/Android.mk.
+ifeq ($(CC_DISABLE_VULKAN),1)
+LOCAL_CFLAGS += -DCC_DISABLE_VULKAN
+endif
+
 include $(BUILD_STATIC_LIBRARY)
