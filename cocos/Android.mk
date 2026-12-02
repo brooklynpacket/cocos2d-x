@@ -296,6 +296,29 @@ LOCAL_CPPFLAGS := -Wno-deprecated-declarations
 LOCAL_EXPORT_CFLAGS   := -DUSE_FILE32API
 LOCAL_EXPORT_CPPFLAGS := -Wno-deprecated-declarations
 
+# Vulkan backend. Build OpenGL ES only with CC_DISABLE_VULKAN := 1 (in
+# Application.mk, or ndk-build CC_DISABLE_VULKAN=1): that leaves out the
+# backend, libvulkan and glslang, and defines CC_DISABLE_VULKAN so
+# CCPlatformConfig.h does not define CC_USE_VULKAN. platform/android/Android.mk
+# applies the same define to the JNI sources.
+ifeq ($(CC_DISABLE_VULKAN),1)
+LOCAL_CFLAGS += -DCC_DISABLE_VULKAN
+LOCAL_EXPORT_CFLAGS += -DCC_DISABLE_VULKAN
+else
+LOCAL_SRC_FILES += \
+renderer/backend/vulkan/BufferVK.cpp \
+renderer/backend/vulkan/CommandBufferVK.cpp \
+renderer/backend/vulkan/DeviceInfoVK.cpp \
+renderer/backend/vulkan/DeviceVK.cpp \
+renderer/backend/vulkan/MemoryVK.cpp \
+renderer/backend/vulkan/ProgramVK.cpp \
+renderer/backend/vulkan/ShaderCompilerVK.cpp \
+renderer/backend/vulkan/TextureVK.cpp \
+renderer/backend/vulkan/UtilsVK.cpp
+LOCAL_EXPORT_LDLIBS += -lvulkan
+LOCAL_STATIC_LIBRARIES += cc_glslang
+endif
+
 include $(BUILD_STATIC_LIBRARY)
 
 #==============================================================
@@ -319,6 +342,9 @@ LOCAL_STATIC_LIBRARIES += ccs
 include $(BUILD_STATIC_LIBRARY)
 #==============================================================
 $(call import-module,android/cpufeatures)
+ifneq ($(CC_DISABLE_VULKAN),1)
+$(call import-module,renderer/backend/vulkan/glslang)
+endif
 $(call import-module,freetype2/prebuilt/android)
 $(call import-module,platform/android)
 $(call import-module,png/prebuilt/android)

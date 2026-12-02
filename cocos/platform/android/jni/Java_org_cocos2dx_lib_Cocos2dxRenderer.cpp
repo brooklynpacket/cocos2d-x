@@ -36,6 +36,57 @@
 
 using namespace cocos2d;
 
+#ifdef CC_USE_VULKAN
+#include "renderer/backend/vulkan/DeviceVK.h"
+#include <android/native_window_jni.h>
+#endif
+
+// These are exported even when CC_DISABLE_VULKAN leaves the backend out:
+// Cocos2dxActivity always calls nativeTryUseVulkan, which then returns false,
+// and the others are no-ops (Java only calls them once Vulkan is chosen).
+extern "C" {
+    JNIEXPORT jboolean JNICALL Java_org_cocos2dx_lib_Cocos2dxRenderer_nativeTryUseVulkan(JNIEnv* env, jclass clazz) {
+#ifdef CC_USE_VULKAN
+        // Decided once per process: an Activity can be recreated after the
+        // device already exists, and the answer must not change then.
+        static int decided = -1;
+        if (decided < 0)
+            decided = cocos2d::backend::Device::tryUseVulkan() ? 1 : 0;
+        return decided == 1 ? JNI_TRUE : JNI_FALSE;
+#else
+        return JNI_FALSE;
+#endif
+    }
+
+    JNIEXPORT void JNICALL Java_org_cocos2dx_lib_Cocos2dxRenderer_nativeSetVulkanSurface(JNIEnv* env, jclass clazz, jobject surface) {
+#ifdef CC_USE_VULKAN
+        auto device = cocos2d::backend::DeviceVK::get();
+        if (!device)
+            return;
+        ANativeWindow* window = surface ? ANativeWindow_fromSurface(env, surface) : nullptr;
+        device->setWindow(window); // takes its own reference
+        if (window)
+            ANativeWindow_release(window);
+#endif
+    }
+
+    JNIEXPORT void JNICALL Java_org_cocos2dx_lib_Cocos2dxRenderer_nativeVulkanSurfaceChanged(JNIEnv* env, jclass clazz) {
+#ifdef CC_USE_VULKAN
+        if (auto device = cocos2d::backend::DeviceVK::get())
+            device->onWindowResized();
+#endif
+    }
+
+    JNIEXPORT jlong JNICALL Java_org_cocos2dx_lib_Cocos2dxRenderer_nativeGetVulkanPresentCount(JNIEnv* env, jclass clazz) {
+#ifdef CC_USE_VULKAN
+        auto device = cocos2d::backend::DeviceVK::get();
+        return device ? (jlong)device->getPresentCount() : 0;
+#else
+        return 0;
+#endif
+    }
+}
+
 extern "C" {
 
     JNIEXPORT void JNICALL Java_org_cocos2dx_lib_Cocos2dxRenderer_nativeRender(JNIEnv* env) {
