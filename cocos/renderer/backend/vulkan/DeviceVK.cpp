@@ -351,6 +351,8 @@ bool DeviceVK::createDevice()
     _enabledFeatures.textureCompressionETC2 = _features.textureCompressionETC2;
     _enabledFeatures.textureCompressionASTC_LDR = _features.textureCompressionASTC_LDR;
     _enabledFeatures.wideLines = _features.wideLines;
+    _enabledFeatures.largePoints = _features.largePoints;
+    _enabledFeatures.depthBiasClamp = _features.depthBiasClamp;
     // GL ES drivers tolerate out-of-range vertex/uniform reads; match that
     // instead of faulting the GPU.
     _enabledFeatures.robustBufferAccess = _features.robustBufferAccess;
@@ -669,7 +671,7 @@ void DeviceVK::executeNow(const std::function<void(VkCommandBuffer)>& record)
     }
     VK_CHECK(vkWaitForFences(_device, 1, &fence, VK_TRUE, UINT64_MAX));
     vkDestroyFence(_device, fence, nullptr);
-    // The command buffer goes back to the pool when this frame slot is reset.
+    vkFreeCommandBuffers(_device, frame.commandPool, 1, &cb);
 }
 
 void DeviceVK::deferDestroy(std::function<void()> fn)

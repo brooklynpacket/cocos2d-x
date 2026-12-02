@@ -187,8 +187,13 @@ public abstract class Cocos2dxActivity extends AppCompatActivity implements Coco
         return true;
     }
 
+    private static Boolean sUseVulkan;
+
     private void chooseRenderer() {
-        boolean useVulkan = shouldTryVulkan() && Cocos2dxRenderer.nativeTryUseVulkan();
+        if (sUseVulkan == null) {
+            sUseVulkan = shouldTryVulkan() && Cocos2dxRenderer.nativeTryUseVulkan();
+        }
+        boolean useVulkan = sUseVulkan;
         Cocos2dxGLSurfaceView.setUseVulkan(useVulkan);
         Log.i(TAG, "Renderer: " + (useVulkan ? "Vulkan" : "OpenGL ES"));
     }

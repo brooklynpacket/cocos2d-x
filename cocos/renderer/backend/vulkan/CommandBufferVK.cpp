@@ -151,7 +151,9 @@ void CommandBufferVK::openPass(const RenderPassDescriptor& descriptor)
 
     if (descriptor.needDepthStencilAttachment())
     {
-        TextureImageVK* depth = getTextureImageVK(descriptor.depthAttachmentTexture);
+        TextureImageVK* depth = getTextureImageVK(descriptor.depthAttachmentTexture
+                                                    ? descriptor.depthAttachmentTexture
+                                                    : descriptor.stencilAttachmentTexture);
         bool custom = depth && depth->valid() && depth->isDepth();
         if (custom)
         {
